@@ -1,0 +1,8 @@
+// kinako (formerly CF Term). Deploy from kinako itself:  gh-deploy coye2/cf-term
+// Secrets (set once, kept by every deploy): CF_API_TOKEN, CF_ACCOUNT_ID, TERM_KEY, GH_TOKEN.
+{
+  "name": "cfterm",
+  "main": "worker.js",
+  "compatibility_date": "2025-06-01",
+  "workers_dev": true
+}
