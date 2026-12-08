@@ -1,0 +1,35 @@
+{
+  "result": {
+    "placement": {},
+    "compatibility_date": "2025-06-01",
+    "compatibility_flags": [],
+    "usage_model": "standard",
+    "tags": [],
+    "tail_consumers": [],
+    "logpush": false,
+    "annotations": {
+      "workers/triggered_by": "secret"
+    },
+    "bindings": [
+      {
+        "name": "CF_ACCOUNT_ID",
+        "type": "secret_text"
+      },
+      {
+        "name": "CF_API_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "GH_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "TERM_KEY",
+        "type": "secret_text"
+      }
+    ]
+  },
+  "success": true,
+  "errors": [],
+  "messages": []
+}
