@@ -19,3 +19,7 @@ Deploy from kinako itself:
 Owner secrets (set once, kept by every deploy): `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `TERM_KEY`, `GH_TOKEN`.
 They are only used after `login <TERM_KEY>`; visitors can never reach them.
 The Worker keeps its name `cfterm`, so the address stays https://cfterm.pwr97pnmkn.workers.dev.
+
+## License
+
+All rights reserved. The code is public so you can see what kinako does with your tokens, but it may not be copied, reused or rehosted. See LICENSE.
