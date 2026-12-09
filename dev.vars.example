@@ -1,0 +1,11 @@
+# Copy to .dev.vars for `npx wrangler dev`. Do not commit .dev.vars.
+CF_API_TOKEN=
+CF_ACCOUNT_ID=
+TERM_KEY=
+# Optional, for the gh-* commands:
+# GH_TOKEN=
+# Optional display settings. For a real deploy, put these under "vars" in wrangler.jsonc
+# so a later gh-deploy keeps them. Secrets are always kept.
+# APP_NAME=kinako
+# WORKER_NAME=cfterm
+# SELF_REPO=you/kinako

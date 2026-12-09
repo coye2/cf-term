@@ -1,5 +1,9 @@
-// kinako (formerly CF Term). Deploy from kinako itself:  gh-deploy coye2/cf-term
-// Secrets (set once, kept by every deploy): CF_API_TOKEN, CF_ACCOUNT_ID, TERM_KEY, GH_TOKEN.
+// kinako — a phone-first Cloudflare terminal.
+// First deploy: npx wrangler deploy
+// Keep "name" stable. A later gh-deploy of this repo updates this Worker,
+// keeps its secrets, and keeps the same address.
+// Optional vars (APP_NAME, WORKER_NAME, SELF_REPO) belong under "vars"
+// so deploys keep them. See README.md.
 {
   "name": "cfterm",
   "main": "worker.js",
