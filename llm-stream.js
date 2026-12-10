@@ -1,3 +1,31 @@
+// gpt-oss will not emit a tool call unless the request declares the functions.
+// Takumi asks for them in the prompt as <tool> tags and does not send a tools array.
+export function agentTools(messages, given) {
+  if (Array.isArray(given) && given.length) return given.slice(0, 20);
+  const blob = (messages || []).map(m => String(m && m.content || '')).join('\n');
+  if (!blob.includes('<tool>')) return [];
+  const str = description => ({ type: 'string', description });
+  const fn = (name, description, properties) => ({
+    type: 'function',
+    function: {
+      name,
+      description: description.slice(0, 500),
+      parameters: { type: 'object', properties, additionalProperties: true },
+    },
+  });
+  return [
+    fn('run', 'Run a bash command on the Linux box.', { command: str('bash command'), cwd: str('working folder') }),
+    fn('read', 'Read a text file.', { path: str('file path') }),
+    fn('write', 'Write a whole file.', { path: str('file path'), content: str('the entire file') }),
+    fn('list', 'List files in a folder.', { path: str('folder, optional') }),
+    fn('search', 'Search the web.', { query: str('search query') }),
+    fn('fetch', 'Read a public web page as text.', { url: str('https url') }),
+    fn('run_python', 'Run Python for an on-device project.', { code: str('python source') }),
+    fn('run_js', 'Run JavaScript in a sandbox.', { code: str('javascript source') }),
+    fn('preview', 'Show the project HTML preview.', { html: str('optional html') }),
+  ];
+}
+
 // Turn a Workers AI stream into data: {"text"|"thinking"} lines.
 // gpt-oss (and the native AI binding) put tool calls on their own channel, not in the answer text.
 // Takumi reads one shape: <tool>{"name":"...","path":"..."}</tool> inside a text frame.

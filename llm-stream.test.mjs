@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeLlmStream } from './llm-stream.js';
+import { agentTools, normalizeLlmStream } from './llm-stream.js';
 
 function sse(events) {
   const enc = new TextEncoder();
@@ -69,6 +69,14 @@ test('responses api function call channel', async () => {
   ]);
   assert.deepEqual(out[0], { thinking: 'call list' });
   assert.equal(out[1].text, '\n<tool>{"name":"list","path":"."}</tool>\n');
+});
+
+test('a Takumi agent prompt gets tool definitions; a plain chat does not', () => {
+  assert.equal(agentTools([{ role: 'user', content: 'hello' }], undefined).length, 0);
+  const tools = agentTools([{ role: 'system', content: 'write <tool>{"name":"read","path":"a.js"}</tool>' }]);
+  assert.ok(tools.some(t => t.function.name === 'read'));
+  assert.ok(tools.some(t => t.function.name === 'run_python'));
+  assert.equal(agentTools([], [{ type: 'function', function: { name: 'read' } }]).length, 1);
 });
 
 test('plain answer text is not wrapped as a tool', async () => {

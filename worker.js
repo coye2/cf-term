@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ICONS, pngBytes } from './icons.js';
-import { normalizeLlmStream } from './llm-stream.js';
+import { agentTools, normalizeLlmStream } from './llm-stream.js';
 // kinako (formerly CF Term) — a terminal PWA for managing Cloudflare from your phone.
 // Anyone can use it: visitors connect their own Cloudflare API token (and optionally a GitHub token).
 // Their tokens live only in their own browser and are sent with each request; this Worker never stores
@@ -449,7 +449,7 @@ async function agentLlm(req, env) {
   for (const model of order.slice(0, 4)) {
     try {
       // Native function definitions (gpt-oss only calls tools this way); calls come back as <tool> text.
-      const tools = Array.isArray(d.tools) ? d.tools.slice(0, 20).filter(t => t && t.type === 'function' && t.function && /^[a-z_]{1,32}$/.test(t.function.name))
+      const tools = agentTools(messages, d.tools).filter(t => t && t.type === 'function' && t.function && /^[a-z_]{1,32}$/.test(t.function.name))
         .map(t => ({ type: 'function', function: { name: t.function.name, description: String(t.function.description || '').slice(0, 500), parameters: t.function.parameters || { type: 'object', properties: {} } } })) : [];
       const out = await env.AI.run(model, { messages, stream: true, max_tokens: Math.min(+d.max_tokens || 4096, 16384), ...(tools.length ? { tools } : {}) });
       const h = { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-model': model, ...AGENT_CORS };
