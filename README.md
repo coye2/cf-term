@@ -31,7 +31,8 @@ All rights reserved. The code is public so you can see what kinako does with you
 vim/nano, and real PowerShell 7 (`pwsh`). Everything in `~` is saved into the Worker's Durable Object
 every 2 minutes and when the box stops (it stops itself 15 minutes after you close the shell).
 
-One-time setup (needs the Workers Paid plan): make a Cloudflare API token from the "Edit Cloudflare
-Workers" template, add **Account › Containers: Edit**, then run `shell-setup <token>` in kinako. That
-stores the token as a GitHub Actions secret and starts `.github/workflows/deploy.yml`, which builds
-`container/` and deploys on every push. After that, `gh-deploy` is no longer used for kinako itself.
+One-time setup (needs the Workers Paid plan): in the Cloudflare dashboard, edit kinako's API token and
+add **Account › Containers: Edit**, then run `shell-setup`. The Worker seals its own token as GitHub
+Actions secrets (the token never leaves the Worker) and starts `.github/workflows/deploy.yml`, which
+builds `container/` and deploys on every push. Until then, deploy kinako from itself with
+`gh-deploy coye2/cf-term kinako-lite.jsonc`.
