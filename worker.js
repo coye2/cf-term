@@ -426,13 +426,14 @@ async function mcpRoute(req, env, token) {
 }
 // Free brains on Workers AI (the account's free daily allowance), for agents like Takumi.
 const LLM_MODELS = [
-  { id: '@cf/moonshotai/kimi-k2.7-code', label: 'Kimi K2.7 Code', note: 'coding specialist' },
-  { id: '@cf/qwen/qwen3.8-27b', label: 'Qwen3.8 27B', note: 'fast all-rounder' },
-  { id: '@cf/openai/gpt-oss-120b', label: 'gpt-oss 120B', note: 'big reasoner' },
-  { id: '@cf/zai-org/glm-5.3-flash', label: 'GLM-5.3 Flash', note: 'long context' },
-  { id: '@cf/qwen/qwen2.5-coder-32b-instruct', label: 'Qwen2.5 Coder 32B', note: 'classic coder' },
+  // Tested live 2026-12-10. Kimi K2.7 Code and GLM-5.3 Flash were retired by Cloudflare on 2026-11-20.
+  { id: '@cf/qwen/qwen3.8-27b', label: 'Qwen3.8 27B', note: 'thinks first, strong all-rounder' },
+  { id: '@cf/qwen/qwen2.5-coder-32b-instruct', label: 'Qwen2.5 Coder 32B', note: 'coding specialist, answers fast' },
+  { id: '@cf/openai/gpt-oss-120b', label: 'gpt-oss 120B', note: 'biggest reasoner' },
+  { id: '@cf/deepseek-ai/deepseek-v4-flash-0731', label: 'DeepSeek V4 Flash', note: 'long context' },
+  { id: '@cf/qwen/qwen3-30b-a3b-fp8', label: 'Qwen3 30B-A3B', note: 'mixture of experts' },
 ];
-const AGENT_CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'POST, GET, OPTIONS', 'access-control-max-age': '86400' };
+const AGENT_CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'POST, GET, OPTIONS', 'access-control-expose-headers': 'x-model, x-model-fallback', 'access-control-max-age': '86400' };
 const cjson = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...AGENT_CORS } });
 // Turn Workers AI's stream (either {"response"} or OpenAI-style deltas) into data: {"text": "..."} lines.
 function normalizeLlmStream(stream) {
@@ -446,9 +447,11 @@ function normalizeLlmStream(stream) {
         const data = line.slice(5).trim(); if (data === '[DONE]') continue;
         try {
           const j = JSON.parse(data), d = j.choices && j.choices[0] && j.choices[0].delta;
-          const text = j.response ?? (d && (d.content || '')) ?? '';
+          // Workers AI sends a bare number when a chunk is only digits ({"response": 1}), so always stringify.
+          const raw = j.response != null ? j.response : d && d.content != null ? d.content : '';
+          const text = String(raw);
           const think = d && (d.reasoning_content || d.reasoning) || '';
-          if (text || think) ctl.enqueue(enc.encode('data: ' + JSON.stringify(think && !text ? { thinking: think } : { text }) + '\n\n'));
+          if (text !== '' || think) ctl.enqueue(enc.encode('data: ' + JSON.stringify(think && text === '' ? { thinking: think } : { text }) + '\n\n'));
           if (j.usage) ctl.enqueue(enc.encode('data: ' + JSON.stringify({ usage: j.usage }) + '\n\n'));
         } catch {}
       }
@@ -459,13 +462,22 @@ function normalizeLlmStream(stream) {
 async function agentLlm(req, env) {
   if (!env.AI) return cjson({ error: 'this kinako has no AI binding yet' }, 501);
   let d = {}; try { d = await req.json(); } catch {}
-  const model = LLM_MODELS.some(m => m.id === d.model) ? d.model : LLM_MODELS[0].id;
+  // Any Workers AI model id works; the list above is just the tested set shown to apps.
+  const wanted = /^@cf\/[\w.-]+\/[\w.-]+$/.test(String(d.model || '')) ? d.model : LLM_MODELS[0].id;
   const messages = Array.isArray(d.messages) ? d.messages.slice(-60).map(m => ({ role: ['system', 'user', 'assistant'].includes(m.role) ? m.role : 'user', content: String(m.content || '').slice(0, 120000) })) : [];
   if (!messages.length) return cjson({ error: 'messages required' }, 400);
-  try {
-    const out = await env.AI.run(model, { messages, stream: true, max_tokens: Math.min(+d.max_tokens || 4096, 16384) });
-    return new Response(normalizeLlmStream(out), { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', ...AGENT_CORS } });
-  } catch (e) { return cjson({ error: 'the model could not answer: ' + String(e.message || e).slice(0, 300) }, 502); }
+  // If a model was retired (error 5028) or is unavailable, fall through to the next tested one.
+  const order = [wanted, ...LLM_MODELS.map(m => m.id).filter(id => id !== wanted)];
+  let last = '';
+  for (const model of order.slice(0, 4)) {
+    try {
+      const out = await env.AI.run(model, { messages, stream: true, max_tokens: Math.min(+d.max_tokens || 4096, 16384) });
+      const h = { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-model': model, ...AGENT_CORS };
+      if (model !== wanted) h['x-model-fallback'] = '1';
+      return new Response(normalizeLlmStream(out), { headers: h });
+    } catch (e) { last = String(e.message || e); if (!/5028|deprecated|not found|No such model|5007/i.test(last)) break; }
+  }
+  return cjson({ error: 'the model could not answer: ' + last.slice(0, 300) }, 502);
 }
 async function agentHttp(req, env, action) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: AGENT_CORS });
