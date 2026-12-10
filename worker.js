@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ICONS, pngBytes } from './icons.js';
+import { normalizeLlmStream } from './llm-stream.js';
 // kinako (formerly CF Term) — a terminal PWA for managing Cloudflare from your phone.
 // Anyone can use it: visitors connect their own Cloudflare API token (and optionally a GitHub token).
 // Their tokens live only in their own browser and are sent with each request; this Worker never stores
@@ -435,48 +436,6 @@ const LLM_MODELS = [
 ];
 const AGENT_CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'POST, GET, OPTIONS', 'access-control-expose-headers': 'x-model, x-model-fallback', 'access-control-max-age': '86400' };
 const cjson = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...AGENT_CORS } });
-// Turn Workers AI's stream (either {"response"} or OpenAI-style deltas) into data: {"text": "..."} lines.
-function normalizeLlmStream(stream) {
-  const dec = new TextDecoder(), enc = new TextEncoder(); let buf = '';
-  // Models like gpt-oss emit tool calls on their native function-calling channel (delta.tool_calls) instead of
-  // text. Collect them and hand them on as Takumi's <tool>{...}</tool> text so agents see one format.
-  const calls = new Map();
-  const flushCalls = ctl => {
-    for (const c of calls.values()) {
-      let args = {}; try { args = c.args ? JSON.parse(c.args) : {}; } catch { args = { raw: c.args }; }
-      const name = String(c.name || '').replace(/^functions?\./, '').replace(/^tools?\./, '');
-      ctl.enqueue(enc.encode('data: ' + JSON.stringify({ text: '\n<tool>' + JSON.stringify({ name, ...args }) + '</tool>\n' }) + '\n\n'));
-    }
-    calls.clear();
-  };
-  return stream.pipeThrough(new TransformStream({
-    transform(chunk, ctl) {
-      buf += dec.decode(chunk, { stream: true }); let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (!line.startsWith('data:')) continue;
-        const data = line.slice(5).trim(); if (data === '[DONE]') continue;
-        try {
-          const j = JSON.parse(data), d = j.choices && j.choices[0] && j.choices[0].delta;
-          // Workers AI sends a bare number when a chunk is only digits ({"response": 1}), so always stringify.
-          const raw = j.response != null ? j.response : d && d.content != null ? d.content : '';
-          const text = String(raw);
-          const think = d && (d.reasoning_content || d.reasoning) || '';
-          for (const tc of (d && d.tool_calls) || []) {
-            const k = tc.index ?? tc.id ?? calls.size, cur = calls.get(k) || { name: '', args: '' };
-            if (tc.function && tc.function.name) cur.name = tc.function.name;
-            if (tc.function && tc.function.arguments) cur.args += typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments);
-            calls.set(k, cur);
-          }
-          if (j.choices && j.choices[0] && j.choices[0].finish_reason && calls.size) flushCalls(ctl);
-          if (text !== '' || think) ctl.enqueue(enc.encode('data: ' + JSON.stringify(think && text === '' ? { thinking: think } : { text }) + '\n\n'));
-          if (j.usage) ctl.enqueue(enc.encode('data: ' + JSON.stringify({ usage: j.usage }) + '\n\n'));
-        } catch {}
-      }
-    },
-    flush(ctl) { if (calls.size) flushCalls(ctl); ctl.enqueue(enc.encode('data: {"done":true}\n\n')); }
-  }));
-}
 async function agentLlm(req, env) {
   if (!env.AI) return cjson({ error: 'this kinako has no AI binding yet' }, 501);
   let d = {}; try { d = await req.json(); } catch {}
