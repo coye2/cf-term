@@ -1,25 +1,32 @@
-# Builds the Linux box image and deploys kinako on every push to main.
-# Turned on by running `shell-setup <cloudflare-token>` in kinako (it sets the two secrets below).
+# Builds the Linux box image and deploys kinako on every push to main (kinako's shell-setup also starts it).
+# No secrets: the run proves itself to kinako with GitHub's OIDC token and gets the Cloudflare token
+# for this run only (see deployToken in worker.js).
 name: deploy
 on:
   push:
     branches: [main]
   workflow_dispatch:
 concurrency: deploy
+permissions:
+  contents: read
+  id-token: write
+env:
+  KINAKO_URL: https://cfterm.pwr97pnmkn.workers.dev
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - id: ready
-        run: echo "ok=${{ secrets.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
-      - if: steps.ready.outputs.ok != 'true'
-        run: echo "::notice::Not set up yet — run shell-setup in kinako to turn on deploys."
-      - if: steps.ready.outputs.ok == 'true'
-        uses: cloudflare/wrangler-action@v3
+      - name: Get the Cloudflare token from kinako
+        run: |
+          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=kinako" | jq -r .value)
+          resp=$(curl -fsS -X POST -H "Authorization: Bearer $oidc" "$KINAKO_URL/deploy-token") || { echo "::error::kinako refused (is the new kinako deployed?)"; exit 1; }
+          tok=$(jq -r .token <<<"$resp"); acct=$(jq -r .account <<<"$resp")
+          echo "::add-mask::$tok"
+          echo "CLOUDFLARE_API_TOKEN=$tok" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_ACCOUNT_ID=$acct" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4"
-          command: deploy
+          node-version: 22
+      - run: npx -y wrangler@4 deploy
