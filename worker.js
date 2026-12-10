@@ -479,12 +479,57 @@ async function agentLlm(req, env) {
   }
   return cjson({ error: 'the model could not answer: ' + last.slice(0, 300) }, 502);
 }
+// ---------- research for agents (free public APIs, no keys) ----------
+const UA = { 'user-agent': 'kinako-research/1.0 (+https://github.com/coye2/cf-term)', accept: 'application/json' };
+const unent = t => t.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
+const stripTags = h => unent(String(h || '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+async function getJSON(url, ms = 6000) { try { const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(ms) }); return r.ok ? await r.json() : null; } catch { return null; } }
+async function agentSearch(q, n) {
+  const enc = encodeURIComponent(q), out = [];
+  const [wiki, ddg, so, mdn] = await Promise.all([
+    getJSON('https://en.wikipedia.org/w/rest.php/v1/search/page?limit=4&q=' + enc),
+    getJSON('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + enc),
+    getJSON('https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&site=stackoverflow&pagesize=4&filter=withbody&q=' + enc),
+    getJSON('https://developer.mozilla.org/api/v1/search?locale=en-US&size=3&q=' + enc),
+  ]);
+  if (ddg && ddg.AbstractText) out.push({ title: ddg.Heading || q, url: ddg.AbstractURL, snippet: ddg.AbstractText, source: 'DuckDuckGo' });
+  if (ddg && ddg.Answer) out.push({ title: 'Instant answer', url: 'https://duckduckgo.com/?q=' + enc, snippet: String(ddg.Answer), source: 'DuckDuckGo' });
+  // Docs and Q&A first (most questions here are about code), then encyclopedia results.
+  for (const d of (mdn && mdn.documents) || []) out.push({ title: d.title, url: 'https://developer.mozilla.org' + d.mdn_url, snippet: d.summary, source: 'MDN' });
+  for (const it of (so && so.items) || []) out.push({ title: unent(it.title), url: it.link, snippet: stripTags(it.body).slice(0, 400), source: 'Stack Overflow', score: it.score, answered: it.is_answered });
+  for (const p of (wiki && wiki.pages) || []) out.push({ title: p.title, url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(p.key), snippet: stripTags(p.excerpt) + (p.description ? ' — ' + p.description : ''), source: 'Wikipedia' });
+  for (const t of ((ddg && ddg.RelatedTopics) || []).filter(t => t.FirstURL).slice(0, 3)) out.push({ title: stripTags(t.Text).slice(0, 80), url: t.FirstURL, snippet: stripTags(t.Text), source: 'DuckDuckGo' });
+  return { query: q, results: out.slice(0, n), retrieved_at: new Date().toISOString() };
+}
+async function agentFetch(url) {
+  if (!/^https?:\/\//i.test(url)) return { error: 'url must start with http(s)://' };
+  const host = new URL(url).hostname;
+  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)|\.local$|\.internal$/i.test(host)) return { error: 'private addresses are not allowed' };
+  let r; try { r = await fetch(url, { headers: { 'user-agent': UA['user-agent'], accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' }, redirect: 'follow', signal: AbortSignal.timeout(12000) }); }
+  catch (e) { return { error: 'could not load the page: ' + String(e.message || e).slice(0, 120) }; }
+  const type = r.headers.get('content-type') || '';
+  let text = (await r.text()).slice(0, 2000000);
+  let title = '';
+  if (/html/i.test(type)) {
+    title = stripTags((text.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
+    const main = text.match(/<(article|main)[\s\S]*?<\/\1>/i);
+    text = (main ? main[0] : text).replace(/<(script|style|noscript|svg|nav|footer|header|form)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<\/(p|div|li|h[1-6]|tr|pre|br)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+    text = unent(text).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
+  }
+  return { url: r.url, status: r.status, title, content: text.slice(0, 40000), truncated: text.length > 40000, retrieved_at: new Date().toISOString() };
+}
 async function agentHttp(req, env, action) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: AGENT_CORS });
   const name = await agentAuth(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
   if (!name) { await sleep(800); return cjson({ error: 'unauthorized' }, 401); }
   if (action === 'whoami') return cjson({ agent: name, linux: true, models: LLM_MODELS, ai: !!env.AI });
   if (action === 'llm' && req.method === 'POST') { console.log('agent ' + name + ' llm'); return agentLlm(req, env); }
+  if ((action === 'search' || action === 'fetch') && req.method === 'POST') {
+    let a = {}; try { a = await req.json(); } catch {}
+    console.log('agent ' + name + ' ' + action);
+    return cjson(action === 'search' ? await agentSearch(String(a.query || '').slice(0, 300), Math.min(+a.limit || 8, 15)) : await agentFetch(String(a.url || '')));
+  }
   if (req.method !== 'POST' || !Object.values(TOOL_ACTION).includes(action)) return cjson({ error: 'POST to /agent/run, /agent/read, /agent/write, /agent/screen, /agent/type, /agent/save or /agent/llm' }, 404);
   let args = {}; try { args = await req.json(); } catch {}
   console.log('agent ' + name + ' ' + action);
