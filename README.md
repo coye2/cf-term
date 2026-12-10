@@ -68,6 +68,19 @@ It needs the Workers Paid plan and a Cloudflare token with **Workers Containers:
 `shell-setup` once; after that every push to `main` rebuilds it through
 [`deploy.yml`](.github/workflows/deploy.yml).
 
+## AI agents
+
+Let Claude, ChatGPT, Cursor, Takumi or any script use your Linux box. In kinako run `agent-key <name>`:
+
+- **MCP apps** (Claude, ChatGPT, Cursor): add a custom connector with the URL it gives
+  (`https://…/mcp/<key>`). Tools: `run`, `read_file`, `write_file`, `screen` (see your live shell),
+  `type` (type into it), `save`.
+- **Anything else**: `POST /agent/run` with `Authorization: Bearer <key>` and `{"command":"ls"}`
+  (also `/agent/read`, `/agent/write`, `/agent/screen`, `/agent/type`, `/agent/save`).
+
+Each agent has its own key that only reaches the Linux box (not your Cloudflare account). `agents` shows
+who used theirs and when; `agent-revoke <name>` cuts one off at once.
+
 ## Security
 
 - **Your tokens stay on your phone.** Visitors' Cloudflare and GitHub tokens live in their own browser

@@ -23,6 +23,10 @@ fi
 touch /tmp/.kinako-saved
 ( while sleep 120; do kinako-save --quiet --if-changed; done ) &
 trap 'kinako-save --quiet; kill $TTYD 2>/dev/null; exit 0' TERM INT
+# The agent door (port 7682): only the kinako Worker can reach it, with the box's secret.
+HOME=/root python3 /usr/local/bin/agentd.py >/tmp/agentd.log 2>&1 &
+# Make sure the tmux session exists even before you open the shell, so agents can use it too.
+tmux new-session -d -s main 2>/dev/null || true
 ttyd -p 7681 -W -P 25 tmux new-session -A -s main &
 TTYD=$!
 wait $TTYD
