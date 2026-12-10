@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# review: see and merge the takumi/… branches Takumi pushed (plain git, works without pull-request permission)
+#   review                 list unmerged takumi/ branches in this repo
+#   review <branch|n>      show what changed (colored diff)
+#   review merge <branch|n>    merge it into the default branch and push (asks first)
+#   review discard <branch|n>  delete the branch (asks first)
+set -euo pipefail
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Run this inside a repo, e.g. cd ~/repos/iro"; exit 1; }
+git fetch -q --prune origin
+BASE=$(git symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's#^origin/##'); BASE=${BASE:-main}
+mapfile -t BR < <(git for-each-ref --sort=-committerdate --format='%(refname:lstrip=3)' refs/remotes/origin/takumi/ | while read -r b; do [ -n "$(git rev-list -1 "origin/$BASE..origin/$b")" ] && echo "$b"; done)
+pick() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "${BR[$(( $1 - 1 ))]:-}"; else echo "$1"; fi; }
+cmd=${1:-list}
+case "$cmd" in
+  list)
+    [ ${#BR[@]} -eq 0 ] && { echo "Nothing waiting for review in $(basename "$PWD")."; exit 0; }
+    i=1; for b in "${BR[@]}"; do printf '\e[1m%2d\e[0m  %s\n    \e[2m%s · %s\e[0m\n' $i "$(git log -1 --format=%s "origin/$b")" "$b" "$(git diff --shortstat "origin/$BASE...origin/$b" | sed 's/^ //')"; i=$((i+1)); done
+    echo; echo "review 1  → see the changes · review merge 1 → merge into $BASE · review discard 1 → throw away" ;;
+  merge|discard)
+    b=$(pick "${2:-}"); [ -n "$b" ] || { echo "Which one? Run review to see the list."; exit 1; }
+    git rev-parse -q --verify "origin/$b" >/dev/null || { echo "No branch $b"; exit 1; }
+    if [ "$cmd" = merge ]; then
+      git merge-tree --write-tree "origin/$BASE" "origin/$b" >/dev/null 2>&1 || { echo "$b conflicts with $BASE. Ask Takumi to update it first."; exit 1; }
+      read -r -p "Merge $b into $BASE and push? [y/N] " a; [[ "$a" =~ ^[yY] ]] || { echo "Nothing changed."; exit 0; }
+      git checkout -q "$BASE"; git pull -q --ff-only
+      git merge --no-ff -q -m "Merge $b (reviewed in kinako)" "origin/$b"
+      git push -q origin "$BASE"; git push -q origin --delete "$b" || true; git branch -D "$b" 2>/dev/null || true
+      echo "✓ Merged into $BASE ($(git rev-parse --short HEAD)) and pushed."
+    else
+      read -r -p "Delete $b without merging? [y/N] " a; [[ "$a" =~ ^[yY] ]] || { echo "Nothing changed."; exit 0; }
+      [ "$(git rev-parse --abbrev-ref HEAD)" = "$b" ] && git checkout -q "$BASE"
+      git push -q origin --delete "$b" || true; git branch -D "$b" 2>/dev/null || true; echo "✓ Discarded $b."
+    fi ;;
+  -h|--help|help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)
+    b=$(pick "$cmd"); git rev-parse -q --verify "origin/$b" >/dev/null || { echo "No branch $cmd. Run review to see the list."; exit 1; }
+    git -c color.ui=always diff --stat "origin/$BASE...origin/$b"; echo
+    git -c color.ui=always diff "origin/$BASE...origin/$b" | less -R ;;
+esac

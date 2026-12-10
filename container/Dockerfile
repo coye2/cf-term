@@ -13,9 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && curl -fsSL https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64 -o /usr/local/bin/ttyd \
  && chmod +x /usr/local/bin/ttyd \
  && rm -rf /var/lib/apt/lists/*
-COPY start.sh pkg kinako-save agentd.py /usr/local/bin/
+COPY start.sh pkg kinako-save agentd.py review /usr/local/bin/
 COPY bashrc /etc/kinako.bashrc
 COPY tmux.conf /etc/tmux.conf
-RUN chmod +x /usr/local/bin/start.sh /usr/local/bin/pkg /usr/local/bin/kinako-save /usr/local/bin/agentd.py
+RUN chmod +x /usr/local/bin/start.sh /usr/local/bin/review /usr/local/bin/pkg /usr/local/bin/kinako-save /usr/local/bin/agentd.py
 EXPOSE 7681 7682
 CMD ["/usr/local/bin/start.sh"]

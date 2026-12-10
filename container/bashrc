@@ -12,4 +12,5 @@ if [ -z "$KINAKO_MOTD" ] && [[ $- == *i* ]]; then
   export KINAKO_MOTD=1
   echo -e "\e[38;5;179mkinako linux\e[0m · Debian $(cat /etc/debian_version) · bash, pwsh, git, gh, node, python, ssh, tmux"
   echo -e "\e[2mpkg install <x> · files in ~ are saved (save = now) · git push works · Ctrl-b d leaves the session running\e[0m"
+  echo -e "\e[2mreview · see and merge what Takumi pushed (cd into a repo first)\e[0m"
 fi
