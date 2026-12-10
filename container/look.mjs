@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // look: open a web app in headless Chromium and report what a person would hit.
 //   look <folder|file.html|url> [--click "Text or CSS"]... [--width 390] [--wait 1500] [--shot /tmp/look.png]
 // Serves a folder itself (its public/ or dist/ if present). Prints page errors, console errors,
@@ -26,8 +25,8 @@ const out = []; const say = s => out.push(s);
 const browser = await chromium.launch({ executablePath: process.env.LOOK_CHROME || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: opt.width, height: Math.round(opt.width * 2.16) }, deviceScaleFactor: 1, hasTouch: opt.width < 700 });
 const errors = [], failed = [];
-page.on('pageerror', e => errors.push('error: ' + String(e.stack || e).split('\n').slice(0, 3).join(' | ')));
-page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text().slice(0, 300)); });
+page.on('pageerror', e => errors.push('uncaught: ' + String(e.stack || e).split('\n').slice(0, 3).join(' | ')));
+page.on('console', m => { if ((m.type() === 'error' || m.type() === 'warning') && !/navigator\.vibrate because user hasn't tapped/.test(m.text())) errors.push(m.type() + ': ' + m.text().slice(0, 300)); });
 page.on('requestfailed', r => failed.push(r.url().replace(url, '/') + ' (' + (r.failure()?.errorText || 'failed') + ')'));
 page.on('response', r => { if (r.status() >= 400) failed.push(r.url().replace(url, '/') + ' (' + r.status() + ')'); });
 const summary = async label => {
@@ -35,7 +34,7 @@ const summary = async label => {
     const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
     const W = innerWidth, wide = [...document.querySelectorAll('body *')].filter(e => vis(e) && e.getBoundingClientRect().right > W + 2).slice(0, 6).map(e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''));
     const btns = [...document.querySelectorAll('button,[role=button],a[href]')].filter(vis).slice(0, 30).map(b => (b.innerText || b.getAttribute('aria-label') || b.title || '').trim().replace(/\s+/g, ' ').slice(0, 30)).filter(Boolean);
-    return { title: document.title, text: document.body.innerText.replace(/\n{2,}/g, '\n').slice(0, 900), btns, wide, scrollW: document.documentElement.scrollWidth, W };
+    return { title: document.title, text: document.body.innerText.split('\n').map(l => l.trim()).filter(l => /[\p{L}\p{N}]/u.test(l) && l.length > 1).join('\n').slice(0, 900), btns, wide, scrollW: document.documentElement.scrollWidth, W };
   });
   say('== ' + label + ' · ' + info.title);
   say('visible text: ' + (info.text.trim() || '(nothing visible)').replace(/\n/g, ' / '));
@@ -46,9 +45,20 @@ try {
   await page.goto(url, { waitUntil: 'load', timeout: 20000 }); await page.waitForTimeout(opt.wait);
   await summary('opened ' + target);
   for (const c of opt.clicks) {
-    const loc = /^[#.\[]|^[a-z]+[#.\[]/.test(c) ? page.locator(c).first() : page.getByText(c, { exact: false }).first();
+    const css = /^[#.\[]|^[a-z]+[#.\[]/.test(c);
+    let loc = css ? page.locator(c).first() : page.getByRole('button', { name: c }).or(page.getByRole('link', { name: c })).first();
+    if (!css && !(await loc.isVisible().catch(() => false))) loc = page.getByText(c, { exact: false }).first();
     try { await loc.click({ timeout: 4000 }); await page.waitForTimeout(800); await summary('after clicking ' + c); }
-    catch (e) { say('CLICK FAILED: ' + c + ' (' + String(e.message).split('\n')[0] + ')'); break; }
+    catch (e) {
+      // Say why a person could not tap it: hidden, or covered by something on top.
+      const box = await loc.boundingBox().catch(() => null);
+      let why = 'not visible (hidden, closed panel, or off-screen)';
+      if (box) why = await page.evaluate(([x, y]) => { const t = document.elementFromPoint(x, y); if (!t) return 'off-screen';
+        const d = e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
+        return 'covered by ' + d(t) + (t.closest('[id]') && t.closest('[id]') !== t ? ' inside #' + t.closest('[id]').id : '') + ' (a person could not tap it either)'; }, [box.x + box.width / 2, box.y + box.height / 2]).catch(() => String(e.message).split('\n')[0]);
+      say('CLICK FAILED: ' + c + ' — ' + why);
+      break;
+    }
   }
   await page.screenshot({ path: opt.shot });
 } catch (e) { say('COULD NOT OPEN: ' + String(e.message).split('\n')[0]); }
@@ -57,4 +67,4 @@ if (failed.length) say('FAILED REQUESTS:\n- ' + [...new Set(failed)].slice(0, 10
 say('screenshot: ' + opt.shot);
 console.log(out.join('\n'));
 await browser.close(); server?.close();
-process.exit(errors.some(e => e.startsWith('error')) ? 2 : 0);
+process.exit(errors.some(e => e.startsWith('uncaught')) ? 2 : 0);
