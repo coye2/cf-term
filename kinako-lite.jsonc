@@ -1,0 +1,9 @@
+// Deploy kinako without the Linux box (no container, no Durable Object), e.g. from kinako itself:
+//   gh-deploy coye2/cf-term kinako-lite.jsonc
+// The full build (with the shell) deploys from GitHub Actions using wrangler.jsonc.
+{
+  "name": "cfterm",
+  "main": "worker.js",
+  "compatibility_date": "2025-06-01",
+  "workers_dev": true
+}
