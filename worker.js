@@ -489,7 +489,10 @@ async function agentLlm(req, env) {
   let last = '';
   for (const model of order.slice(0, 4)) {
     try {
-      const out = await env.AI.run(model, { messages, stream: true, max_tokens: Math.min(+d.max_tokens || 4096, 16384) });
+      // Native function definitions (gpt-oss only calls tools this way); calls come back as <tool> text.
+      const tools = Array.isArray(d.tools) ? d.tools.slice(0, 20).filter(t => t && t.type === 'function' && t.function && /^[a-z_]{1,32}$/.test(t.function.name))
+        .map(t => ({ type: 'function', function: { name: t.function.name, description: String(t.function.description || '').slice(0, 500), parameters: t.function.parameters || { type: 'object', properties: {} } } })) : [];
+      const out = await env.AI.run(model, { messages, stream: true, max_tokens: Math.min(+d.max_tokens || 4096, 16384), ...(tools.length ? { tools } : {}) });
       const h = { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-model': model, ...AGENT_CORS };
       if (model !== wanted) h['x-model-fallback'] = '1';
       // raw: true returns Workers AI's stream untouched (for debugging new model formats).
