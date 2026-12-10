@@ -492,7 +492,8 @@ async function agentLlm(req, env) {
       const out = await env.AI.run(model, { messages, stream: true, max_tokens: Math.min(+d.max_tokens || 4096, 16384) });
       const h = { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-model': model, ...AGENT_CORS };
       if (model !== wanted) h['x-model-fallback'] = '1';
-      return new Response(normalizeLlmStream(out), { headers: h });
+      // raw: true returns Workers AI's stream untouched (for debugging new model formats).
+      return new Response(d.raw === true ? out : normalizeLlmStream(out), { headers: h });
     } catch (e) { last = String(e.message || e); if (!/5028|deprecated|not found|No such model|5007/i.test(last)) break; }
   }
   return cjson({ error: 'the model could not answer: ' + last.slice(0, 300) }, 502);
