@@ -424,13 +424,59 @@ async function mcpRoute(req, env, token) {
   if (out === null || (Array.isArray(out) && !out.length)) return new Response(null, { status: 202, headers: cors });
   return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', ...cors } });
 }
+// Free brains on Workers AI (the account's free daily allowance), for agents like Takumi.
+const LLM_MODELS = [
+  { id: '@cf/moonshotai/kimi-k2.7-code', label: 'Kimi K2.7 Code', note: 'coding specialist' },
+  { id: '@cf/qwen/qwen3.8-27b', label: 'Qwen3.8 27B', note: 'fast all-rounder' },
+  { id: '@cf/openai/gpt-oss-120b', label: 'gpt-oss 120B', note: 'big reasoner' },
+  { id: '@cf/zai-org/glm-5.3-flash', label: 'GLM-5.3 Flash', note: 'long context' },
+  { id: '@cf/qwen/qwen2.5-coder-32b-instruct', label: 'Qwen2.5 Coder 32B', note: 'classic coder' },
+];
+const AGENT_CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'POST, GET, OPTIONS', 'access-control-max-age': '86400' };
+const cjson = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...AGENT_CORS } });
+// Turn Workers AI's stream (either {"response"} or OpenAI-style deltas) into data: {"text": "..."} lines.
+function normalizeLlmStream(stream) {
+  const dec = new TextDecoder(), enc = new TextEncoder(); let buf = '';
+  return stream.pipeThrough(new TransformStream({
+    transform(chunk, ctl) {
+      buf += dec.decode(chunk, { stream: true }); let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim(); if (data === '[DONE]') continue;
+        try {
+          const j = JSON.parse(data), d = j.choices && j.choices[0] && j.choices[0].delta;
+          const text = j.response ?? (d && (d.content || '')) ?? '';
+          const think = d && (d.reasoning_content || d.reasoning) || '';
+          if (text || think) ctl.enqueue(enc.encode('data: ' + JSON.stringify(think && !text ? { thinking: think } : { text }) + '\n\n'));
+          if (j.usage) ctl.enqueue(enc.encode('data: ' + JSON.stringify({ usage: j.usage }) + '\n\n'));
+        } catch {}
+      }
+    },
+    flush(ctl) { ctl.enqueue(enc.encode('data: {"done":true}\n\n')); }
+  }));
+}
+async function agentLlm(req, env) {
+  if (!env.AI) return cjson({ error: 'this kinako has no AI binding yet' }, 501);
+  let d = {}; try { d = await req.json(); } catch {}
+  const model = LLM_MODELS.some(m => m.id === d.model) ? d.model : LLM_MODELS[0].id;
+  const messages = Array.isArray(d.messages) ? d.messages.slice(-60).map(m => ({ role: ['system', 'user', 'assistant'].includes(m.role) ? m.role : 'user', content: String(m.content || '').slice(0, 120000) })) : [];
+  if (!messages.length) return cjson({ error: 'messages required' }, 400);
+  try {
+    const out = await env.AI.run(model, { messages, stream: true, max_tokens: Math.min(+d.max_tokens || 4096, 16384) });
+    return new Response(normalizeLlmStream(out), { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', ...AGENT_CORS } });
+  } catch (e) { return cjson({ error: 'the model could not answer: ' + String(e.message || e).slice(0, 300) }, 502); }
+}
 async function agentHttp(req, env, action) {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: AGENT_CORS });
   const name = await agentAuth(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
-  if (!name) { await sleep(800); return json({ error: 'unauthorized' }, 401); }
-  if (req.method !== 'POST' || !Object.values(TOOL_ACTION).includes(action)) return json({ error: 'POST to /agent/run, /agent/read, /agent/write, /agent/screen, /agent/type or /agent/save' }, 404);
+  if (!name) { await sleep(800); return cjson({ error: 'unauthorized' }, 401); }
+  if (action === 'whoami') return cjson({ agent: name, linux: true, models: LLM_MODELS, ai: !!env.AI });
+  if (action === 'llm' && req.method === 'POST') { console.log('agent ' + name + ' llm'); return agentLlm(req, env); }
+  if (req.method !== 'POST' || !Object.values(TOOL_ACTION).includes(action)) return cjson({ error: 'POST to /agent/run, /agent/read, /agent/write, /agent/screen, /agent/type, /agent/save or /agent/llm' }, 404);
   let args = {}; try { args = await req.json(); } catch {}
   console.log('agent ' + name + ' ' + action);
-  return json(await agentDo(env, new URL(req.url).origin, action, args));
+  return cjson(await agentDo(env, new URL(req.url).origin, action, args));
 }
 
 async function shellApi(p, env, c, d) {

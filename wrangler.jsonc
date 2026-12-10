@@ -5,6 +5,8 @@
   "workers_dev": true,
   // Keep the variables set in the dashboard (CF_ACCOUNT_ID) when GitHub Actions deploys.
   "keep_vars": true,
+  // Workers AI: free daily allowance of open models (agents call it through /agent/llm).
+  "ai": { "binding": "AI" },
   // The Linux shell: a Debian box (bash, pwsh, git, node, python…) built from ./container.
   "containers": [
     { "class_name": "Shell", "image": "./container/Dockerfile", "max_instances": 1, "instance_type": "basic" }
