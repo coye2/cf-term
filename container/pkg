@@ -1,0 +1,20 @@
+#!/bin/bash
+# Termux-style package manager. Packages you install are remembered and reinstalled on every start.
+L=/root/.kinako/packages; mkdir -p /root/.kinako; touch "$L"
+c=$1; shift
+case "$c" in
+  install|i|add)
+    [ $# -gt 0 ] || { echo "usage: pkg install <package...>"; exit 1; }
+    apt-get update -qq && apt-get install -y --no-install-recommends "$@" || exit 1
+    for p in "$@"; do grep -qxF "$p" "$L" || echo "$p" >> "$L"; done ;;
+  uninstall|remove|rm)
+    apt-get remove -y "$@"; for p in "$@"; do sed -i "\|^$p\$|d" "$L"; done ;;
+  search|s) apt-cache search "$@" ;;
+  show) apt-cache show "$@" ;;
+  list-installed|list) dpkg-query -W -f '${Package} ${Version}\n' ;;
+  mine) cat "$L" ;;
+  update|upgrade|up) apt-get update && apt-get upgrade -y ;;
+  files) dpkg -L "$@" ;;
+  *) echo "pkg install|uninstall|search|show|list-installed|mine|upgrade|files <name>"
+     echo "Your own packages (pkg mine) are reinstalled each time the box starts." ;;
+esac

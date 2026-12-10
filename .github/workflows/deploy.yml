@@ -1,0 +1,25 @@
+# Builds the Linux box image and deploys kinako on every push to main.
+# Turned on by running `shell-setup <cloudflare-token>` in kinako (it sets the two secrets below).
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: ready
+        run: echo "ok=${{ secrets.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.ready.outputs.ok != 'true'
+        run: echo "::notice::Not set up yet — run shell-setup in kinako to turn on deploys."
+      - if: steps.ready.outputs.ok == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: deploy

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Save the home folder to kinako (it comes back on the next start). Caches are left out.
+q=0; changed=0
+for a in "$@"; do case $a in --quiet) q=1;; --if-changed) changed=1;; esac; done
+[ -n "$SYNC_URL" ] || { [ $q = 1 ] || echo "kinako-save: not connected to kinako"; exit 1; }
+cd /root || exit 1
+if [ $changed = 1 ] && [ -z "$(find . -xdev -newer /tmp/.kinako-saved -not -path './.cache/*' -print -quit 2>/dev/null)" ]; then exit 0; fi
+touch /tmp/.kinako-saving
+tar czf /tmp/save.tgz --exclude=./.cache --exclude=./.npm/_cacache --exclude=./.local/share/Trash . 2>/dev/null
+size=$(stat -c %s /tmp/save.tgz)
+if [ "$size" -gt 95000000 ]; then
+  echo "kinako-save: home is $((size/1048576)) MB packed, over the 95 MB limit — delete big files (try: du -sh ~/* | sort -h)" >&2
+  rm -f /tmp/save.tgz; exit 1
+fi
+if curl -fsS -m 300 -X PUT -H "x-home-key: $HOME_KEY" -H 'content-type: application/gzip' -T /tmp/save.tgz "$SYNC_URL" >/dev/null; then
+  mv /tmp/.kinako-saving /tmp/.kinako-saved
+  [ $q = 1 ] || echo "saved home ($((size/1024)) KB)"
+else
+  echo "kinako-save: upload failed" >&2; exit 1
+fi
+rm -f /tmp/save.tgz

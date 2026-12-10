@@ -23,3 +23,15 @@ The Worker keeps its name `cfterm`, so the address stays https://cfterm.pwr97pnm
 ## License
 
 All rights reserved. The code is public so you can see what kinako does with your tokens, but it may not be copied, reused or rehosted. See LICENSE.
+
+## Linux shell (owner only)
+
+`shell` opens a real Debian box in a Cloudflare Container: bash in a tmux session, `pkg install …`
+(Termux-style, remembered across restarts), git with push already signed in, `gh`, node, python, ssh,
+vim/nano, and real PowerShell 7 (`pwsh`). Everything in `~` is saved into the Worker's Durable Object
+every 2 minutes and when the box stops (it stops itself 15 minutes after you close the shell).
+
+One-time setup (needs the Workers Paid plan): make a Cloudflare API token from the "Edit Cloudflare
+Workers" template, add **Account › Containers: Edit**, then run `shell-setup <token>` in kinako. That
+stores the token as a GitHub Actions secret and starts `.github/workflows/deploy.yml`, which builds
+`container/` and deploys on every push. After that, `gh-deploy` is no longer used for kinako itself.

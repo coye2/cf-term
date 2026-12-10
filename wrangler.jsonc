@@ -1,8 +1,14 @@
-// kinako (formerly CF Term). Deploy from kinako itself:  gh-deploy coye2/cf-term
-// Secrets (set once, kept by every deploy): CF_API_TOKEN, CF_ACCOUNT_ID, TERM_KEY, GH_TOKEN.
 {
   "name": "cfterm",
   "main": "worker.js",
   "compatibility_date": "2025-06-01",
-  "workers_dev": true
+  "workers_dev": true,
+  // Keep the variables set in the dashboard (CF_ACCOUNT_ID) when GitHub Actions deploys.
+  "keep_vars": true,
+  // The Linux shell: a Debian box (bash, pwsh, git, node, python…) built from ./container.
+  "containers": [
+    { "class_name": "Shell", "image": "./container/Dockerfile", "max_instances": 1, "instance_type": "basic" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "SHELL", "class_name": "Shell" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shell"] }]
 }
