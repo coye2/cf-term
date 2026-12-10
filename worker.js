@@ -491,6 +491,29 @@ async function agentHttp(req, env, action) {
   return cjson(await agentDo(env, new URL(req.url).origin, action, args));
 }
 
+// ---------- model mirror for Takumi Pocket ----------
+// Public, read-only, locked to MLC's model files on Hugging Face and MLC's compiled engine libraries on GitHub.
+// Lets phones that can't reach huggingface.co directly download Takumi Pocket; Cloudflare caches the files.
+const MIRROR = [
+  [/^\/hf\/(mlc-ai\/[\w.-]+\/resolve\/main\/[\w./-]+)$/, 'https://huggingface.co/'],
+  [/^\/mlc-libs\/(mlc-ai\/binary-mlc-llm-libs\/main\/[\w./-]+\.wasm)$/, 'https://raw.githubusercontent.com/'],
+];
+async function modelMirror(req, p) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, HEAD, OPTIONS', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-length, etag' };
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('GET only', { status: 405, headers: cors });
+  for (const [re, base] of MIRROR) {
+    const m = re.exec(p); if (!m || m[1].includes('..')) continue;
+    const up = await fetch(base + m[1], { redirect: 'follow', cf: { cacheEverything: true, cacheTtl: 2592000 }, headers: req.headers.get('range') ? { range: req.headers.get('range') } : {} });
+    const h = new Headers(cors);
+    for (const k of ['content-type', 'content-length', 'etag', 'content-range', 'accept-ranges']) { const v = up.headers.get(k); if (v) h.set(k, v); }
+    if (p.endsWith('.wasm')) h.set('content-type', 'application/wasm');
+    h.set('cache-control', up.ok ? 'public, max-age=86400' : 'no-store');
+    return new Response(req.method === 'HEAD' ? null : up.body, { status: up.status, headers: h });
+  }
+  return new Response('not a mirrored model file', { status: 404, headers: cors });
+}
+
 async function shellApi(p, env, c, d) {
   if (!c.owner) return json({ error: 'the Linux shell belongs to this kinako\'s owner — log in with: login <password>' }, 403);
   if (p === '/api/shell-setup') return shellSetup(d, env, c);
@@ -520,6 +543,7 @@ export default {
     if (p === '/shell' || p === '/home-sync') return shellRoute(req, env, p);
     if (p === '/deploy-token' && req.method === 'POST') return deployToken(req, env);
     if (p === '/mcp' || p.startsWith('/mcp/')) return mcpRoute(req, env, p.slice(5));
+    if (p.startsWith('/hf/') || p.startsWith('/mlc-libs/')) return modelMirror(req, p);
     if (p.startsWith('/agent/')) return agentHttp(req, env, p.slice(7));
     if (p.startsWith('/api/')) {
       if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
