@@ -12,10 +12,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && apt-get update && apt-get install -y --no-install-recommends powershell gh \
  && curl -fsSL https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64 -o /usr/local/bin/ttyd \
  && chmod +x /usr/local/bin/ttyd \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends chromium fonts-noto-color-emoji \
+ && npm install -g playwright-core@1.47.2 \
+ && rm -rf /var/lib/apt/lists/* /root/.npm
 COPY start.sh pkg kinako-save agentd.py review /usr/local/bin/
+COPY look.mjs /usr/local/bin/look
 COPY bashrc /etc/kinako.bashrc
 COPY tmux.conf /etc/tmux.conf
-RUN chmod +x /usr/local/bin/start.sh /usr/local/bin/review /usr/local/bin/pkg /usr/local/bin/kinako-save /usr/local/bin/agentd.py
+RUN chmod +x /usr/local/bin/look /usr/local/bin/start.sh /usr/local/bin/review /usr/local/bin/pkg /usr/local/bin/kinako-save /usr/local/bin/agentd.py
 EXPOSE 7681 7682
 CMD ["/usr/local/bin/start.sh"]
