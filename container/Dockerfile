@@ -1,10 +1,12 @@
 # kinako's Linux box: a real Debian shell with Termux-style tools, run as a Cloudflare Container.
+# Node 22 (NodeSource), not Debian's Node 18: current wrangler and many npm tools need 22+.
 FROM --platform=linux/amd64 debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm-256color
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl wget git openssh-client gnupg nano vim tmux less htop procps psmisc \
-      python3 python3-pip python3-venv nodejs npm jq unzip zip xz-utils bzip2 file tree \
+      python3 python3-pip python3-venv jq unzip zip xz-utils bzip2 file tree \
       build-essential man-db bash-completion iputils-ping dnsutils netcat-openbsd rsync sqlite3 \
+ && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y --no-install-recommends nodejs \
  && curl -fsSL https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/ms.deb \
  && dpkg -i /tmp/ms.deb && rm /tmp/ms.deb \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli.gpg \
