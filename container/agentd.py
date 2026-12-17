@@ -57,7 +57,14 @@ def type_(a):
 def save(a):
     return run({'command': 'kinako-save', 'timeout': 300})
 
-ACTIONS = {'run': run, 'read': read, 'write': write, 'screen': screen, 'type': type_, 'save': save}
+def history(a):
+    # The whole shell scrollback (up to 20,000 lines), for kinako's Copy all key.
+    r = tmux('capture-pane', '-p', '-J', '-t', 'main', '-S', '-20000')
+    if r.returncode != 0: return {'error': 'no open shell session yet (open shell in kinako first)'}
+    text = r.stdout.rstrip('\n')
+    return {'text': text[-2_000_000:]}
+
+ACTIONS = {'run': run, 'read': read, 'write': write, 'screen': screen, 'type': type_, 'save': save, 'history': history}
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass

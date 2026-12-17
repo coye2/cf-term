@@ -1,6 +1,8 @@
 # kinako shell setup (loaded from ~/.bashrc)
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/bin:$PATH"
 export NPM_CONFIG_PREFIX="$HOME/.npm-global" EDITOR=nano PAGER=less
+# npm puts global tools here: make sure it exists, or npm and npx stop with ENOENT before they start.
+mkdir -p "$HOME/.npm-global/bin" "$HOME/.npm-global/lib" 2>/dev/null
 export HISTSIZE=10000 HISTFILESIZE=20000 HISTCONTROL=ignoredups
 shopt -s histappend checkwinsize
 PROMPT_COMMAND='history -a'
