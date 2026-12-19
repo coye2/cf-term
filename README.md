@@ -39,6 +39,7 @@ Stuck? Type `help`, `help <command>`, or `faq <word>`.
 | Publish a website from files or a .zip | `site my-site` |
 | Deploy a GitHub project | `gh-deploy owner/repo` |
 | Commit files to GitHub | `gh-push owner/repo "message"` |
+| Send files from your phone to your PC | `send-to-pc` |
 | Get a web address | `url hello` |
 | Domains, DNS, cache | `zones`, `dns example.com`, `purge example.com` |
 | Cloud storage (KV) | `kv ls`, `kv put notes hello world` |
